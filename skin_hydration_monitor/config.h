@@ -6,7 +6,7 @@
 #include <math.h>
 
 // ============================================================================
-// Hardware Configuration — ESP32 DevKit v1 + Grove GSR v1.2 + SHT31 + ILI9488
+// Hardware Configuration — ESP32 DevKit v1 + Grove GSR v1.2 + BME280 + ILI9488
 // ============================================================================
 // Pin map avoids ESP32 boot-strapping conflicts (GPIO 0, 2, 12) and keeps GSR
 // on ADC1 (GPIO 34) so analog readings remain valid while Wi-Fi is active.
@@ -14,19 +14,20 @@
 // configured inside TFT_eSPI's User_Setup.h (see User_Setup_ILI9488_ESP32.h).
 
 #define PIN_GSR_ADC         34      // ADC1_CH6 (input-only). Power Grove GSR from 3.3V!
-#define PIN_I2C_SDA         21      // SHT31 SDA
-#define PIN_I2C_SCL         22      // SHT31 SCL
+#define PIN_I2C_SDA         21      // BME280 SDA
+#define PIN_I2C_SCL         22      // BME280 SCL
 #define PIN_TFT_BL          32      // TFT backlight PWM pin (brightness control)
 
 // Optional future hardware hooks (0 = not fitted, 1 = fitted)
-#define USE_SHT31             1
+#define USE_BME280             1
 #define USE_SKIN_TEMP_SENSOR  0     // Set 1 if an external skin-temp probe is added
 #define USE_WIFI_NTP          0     // Set 1 and enter credentials below for NTP clock sync
 #define USE_WATCHDOG          1     // 8-second hardware watchdog (set 0 if debugging)
 #define USE_BATTERY_MONITOR   0     // Set 1 if a 1:1 voltage divider is wired to PIN_BAT_ADC
 #define PIN_BAT_ADC          35
 
-#define SHT31_I2C_ADDR      0x44    // Default Adafruit/Sensirion SHT31 address (0x45 if ADR high)
+#define BME280_I2C_ADDR     0x76    // Most breakout boards (SDO low)
+#define BME280_I2C_ADDR_ALT 0x77    // Adafruit boards (SDO high); tried automatically
 
 // Optional Wi-Fi / NTP credentials (only used when USE_WIFI_NTP == 1)
 #define WIFI_SSID           "YOUR_WIFI_SSID"
@@ -59,7 +60,7 @@
 // Sampling, Filtering, Contact & Sweat/Stability Parameters
 // ============================================================================
 #define SAMPLE_INTERVAL_MS      100UL   // 10 Hz acquisition
-#define ENV_INTERVAL_MS         1000UL  // 1 Hz SHT31 poll
+#define ENV_INTERVAL_MS         1000UL  // 1 Hz BME280 poll
 #define UI_INTERVAL_MS          250UL   // 4 Hz partial UI refresh
 #define LOG_INTERVAL_MS         1000UL  // 1 Hz serial CSV log
 #define WDT_TIMEOUT_SEC         8
@@ -114,7 +115,7 @@ enum MeasureState : uint8_t {
 };
 
 enum EnvStatus : uint8_t {
-  ENV_FAULT = 0,           // SHT31 missing or returning NaN/implausible values
+  ENV_FAULT = 0,           // BME280 missing or returning NaN/implausible values
   ENV_OK,                  // Inside EEMCO clinical band (20–22 °C, 40–60% RH)
   ENV_WARN,                // Acceptable non-clinical range, outside strict EEMCO band
   ENV_OUT                  // Extreme temp/RH or >25 °C thermal sweating risk
@@ -163,8 +164,8 @@ struct SensorSnapshot {
   float        correctedUs;        // Environment-compensated conductance (µS)
   float        windowRangeUs;      // Stability window peak-to-peak (µS)
   float        windowSlopeUsPerS;  // Stability window drift rate (µS/s)
-  float        tempC;              // SHT31 ambient temperature (°C), NAN on fault
-  float        rhPct;              // SHT31 ambient relative humidity (%), NAN on fault
+  float        tempC;              // BME280 ambient temperature (°C), NAN on fault
+  float        rhPct;              // BME280 ambient relative humidity (%), NAN on fault
   float        skinTempC;          // Optional skin temperature (°C), NAN if not fitted
   EnvStatus    envStatus;
   bool         envCompApplied;

@@ -13,7 +13,7 @@
 // - Reference climate anchors T0 = 21.0 C and H0 = 50.0% RH come directly from
 //   EEMCO guidelines (Berardesca 1997, 2018; du Plessis et al. 2013).
 // - beta_T and beta_H are strictly 0.0 (disabled) until estimated on YOUR
-//   ESP32 + Grove GSR + SHT31 hardware across >=20 sessions (p < 0.05).
+//   ESP32 + Grove GSR + BME280 hardware across >=20 sessions (p < 0.05).
 // - Never copy Corneometer AU or Skicon uS cutoffs verbatim into raw Grove GSR
 //   readings; fit Method 2 against a paired reference monitor first.
 // ============================================================================

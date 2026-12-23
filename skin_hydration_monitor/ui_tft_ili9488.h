@@ -658,7 +658,7 @@ private:
       _tft.drawString(cdBuf, 127, 231, 1);
     }
 
-    // 4. SHT31 Temp & RH & Climate status
+    // 4. BME280 Temp & RH & Climate status
     if (!_measureCacheInit || temp10 != _prevTemp10) {
       _prevTemp10 = temp10;
       _tft.fillRect(256, 70, 94, 26, COL_CARD);
@@ -687,7 +687,7 @@ private:
       const char* eTxt = (snap.envStatus == ENV_OK)   ? "EEMCO OK"
                        : (snap.envStatus == ENV_WARN) ? "WARN"
                        : (snap.envStatus == ENV_OUT)  ? "OUTSIDE"
-                                                      : "NO SHT31";
+                                                      : "NO BME280";
       uint16_t eCol    = (snap.envStatus == ENV_OK)   ? COL_GREEN
                        : (snap.envStatus == ENV_WARN) ? COL_AMBER
                                                       : COL_RED;

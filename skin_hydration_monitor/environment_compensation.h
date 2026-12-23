@@ -18,7 +18,7 @@ struct EnvCompResult {
   bool      compApplied;
 };
 
-// Classify SHT31 ambient temperature and relative humidity against EEMCO
+// Classify BME280 ambient temperature and relative humidity against EEMCO
 // (20-22 C, 40-60% RH) and empirical thermal-sweating / chamber limits.
 inline EnvStatus evaluateEnvironment(float tempC, float rhPct) {
   if (isnan(tempC) || isnan(rhPct)) {
@@ -40,7 +40,7 @@ inline EnvStatus evaluateEnvironment(float tempC, float rhPct) {
 
 // Apply validated linear environmental compensation when enabled in calibration.h:
 //   G_corrected = G_stable - beta_T * (T - T0) - beta_H * (H - H0)
-// When CAL_ENV_COMP_ACTIVE is false or SHT31 readings are invalid, passes
+// When CAL_ENV_COMP_ACTIVE is false or BME280 readings are invalid, passes
 // G_stable through unmodified so unvalidated coefficients never corrupt data.
 inline EnvCompResult applyEnvironmentCompensation(
     float stableUs,

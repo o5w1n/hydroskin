@@ -1,10 +1,10 @@
 // ============================================================================
 // Skin Hydration Monitoring System — ESP32 DevKit v1 (Arduino IDE)
-// Hardware: ESP32 DevKit v1 + Grove GSR v1.2 + SHT31 (I2C) + 3.5" SPI ILI9488
+// Hardware: ESP32 DevKit v1 + Grove GSR v1.2 + BME280 (I2C) + 3.5" SPI ILI9488
 //           Touchscreen (XPT2046) + Skin Contact Electrodes
 //
 // Pipeline:
-//   1. Data acquisition      (sensor_processing.h — 10 Hz calibrated ADC + 1 Hz SHT31)
+//   1. Data acquisition      (sensor_processing.h — 10 Hz calibrated ADC + 1 Hz BME280)
 //   2. Signal processing     (sensor_processing.h — MA filter, contact, sweat/stability FSM)
 //   3. Env. compensation     (environment_compensation.h — EEMCO gates + beta_T/beta_H)
 //   4. Hydration calibration (calibration.h + hydration_core.h — Method 0/1/2 + hysteresis)
@@ -177,7 +177,10 @@ static void printStatusReport() {
   Serial.print(F("# Time: "));          Serial.println(dtBuf);
   Serial.print(F("# State: "));         Serial.println(measureStateName(s.state));
   Serial.print(F("# Open-ADC idle: ")); Serial.println(s.idleAdc, 1);
-  Serial.print(F("# SHT31 ready: "));   Serial.println(gSensor.isShtReady() ? "YES" : "NO");
+  Serial.print(F("# BME280 ready: "));
+  Serial.println(gSensor.isEnvSensorReady() ? "YES"
+                 : gSensor.isBmp280Fitted() ? "NO (this is a BMP280, which cannot measure humidity)"
+                                            : "NO (not found at 0x76 or 0x77)");
   Serial.print(F("# Temp/RH: "));       printFloatCsv(s.tempC, 2); Serial.print(F(" C / "));
                                         printFloatCsv(s.rhPct, 1); Serial.println(F(" %"));
   Serial.print(F("# Env comp active: ")); Serial.println(CAL_ENV_COMP_ACTIVE ? "YES" : "NO");
@@ -447,7 +450,7 @@ void loop() {
     gResultSaved = false;
   }
 
-  // 3. 1 Hz SHT31 environmental read
+  // 3. 1 Hz BME280 environmental read
   if ((now - gLastEnvMs) >= ENV_INTERVAL_MS) {
     gLastEnvMs = now;
     gSensor.pollEnvironment();

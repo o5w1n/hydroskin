@@ -7,7 +7,7 @@
 //
 // Zero pin conflicts with:
 //   - Grove GSR ADC1 : GPIO 34
-//   - SHT31 I2C      : GPIO 21 (SDA), GPIO 22 (SCL)
+//   - BME280 I2C     : GPIO 21 (SDA), GPIO 22 (SCL)
 //   - TFT Backlight  : GPIO 32 (PWM)
 //   - ESP32 Boot pins: GPIO 0, 2, 12 untouched!
 // ============================================================================

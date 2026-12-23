@@ -1,6 +1,6 @@
 # Skin Hydration Monitoring System — ESP32 DevKit v1 (Arduino IDE)
 
-Modular Arduino IDE firmware and offline Python calibration pipeline for the ESP32 DevKit v1, Grove GSR v1.2, SHT31 temperature/humidity sensor, and 3.5" SPI TFT ILI9488 touchscreen.
+Modular Arduino IDE firmware and offline Python calibration pipeline for the ESP32 DevKit v1, Grove GSR v1.2, BME280 temperature/humidity sensor, and 3.5" SPI TFT ILI9488 touchscreen.
 
 ## Hardware Wiring (Zero Pin Conflicts)
 
@@ -9,9 +9,9 @@ Modular Arduino IDE firmware and offline Python calibration pipeline for the ESP
 | **Grove GSR v1.2** | `VCC` | `3V3` | **Use 3.3V, NOT 5V** (ESP32 ADC max is 3.3V; Grove GSR v1.2 supports 3.3V). |
 | | `GND` | `GND` | Common ground. |
 | | `SIG` | `GPIO 34` | ADC1_CH6 (works even with Wi-Fi enabled). |
-| **SHT31 (I2C)** | `VIN` | `3V3` | |
+| **BME280 (I2C)** | `VIN` / `VCC` | `3V3` | Must be a BME280. The look-alike BMP280 has no humidity sensor and shows `NO BME280`. |
 | | `GND` | `GND` | |
-| | `SDA` | `GPIO 21` | Default I2C SDA (`0x44`, auto-falls back to `0x45`). |
+| | `SDA` | `GPIO 21` | Default I2C SDA (address `0x76`, auto-falls back to `0x77`). |
 | | `SCL` | `GPIO 22` | Default I2C SCL. |
 | **3.5" SPI TFT ILI9488 + XPT2046** | `VCC` | `3V3` (or `5V` if module has onboard regulator) | Verify your module's regulator silkscreen first. |
 | | `GND` | `GND` | |
@@ -29,7 +29,7 @@ Modular Arduino IDE firmware and offline Python calibration pipeline for the ESP
 1. Install **esp32** board package (Espressif Systems, Core 2.x or 3.x) in Boards Manager and select **ESP32 Dev Module**.
 2. Install these two libraries from Library Manager:
    * **TFT_eSPI** by Bodmer
-   * **Adafruit SHT31 Library** by Adafruit (with `Adafruit BusIO`)
+   * **Adafruit BME280 Library** by Adafruit (accept its dependencies: `Adafruit Unified Sensor`, `Adafruit BusIO`)
 3. Copy [User_Setup_ILI9488_ESP32.h](User_Setup_ILI9488_ESP32.h) over `Documents\Arduino\libraries\TFT_eSPI\User_Setup.h`.
 4. Run `File -> Examples -> TFT_eSPI -> Generic -> Touch_calibrate` once, then paste the 5 printed calibration integers into `touchCal[5]` inside [ui_tft_ili9488.h](skin_hydration_monitor/ui_tft_ili9488.h).
 5. Open [skin_hydration_monitor.ino](skin_hydration_monitor/skin_hydration_monitor.ino) in Arduino IDE and upload.

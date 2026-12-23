@@ -6,12 +6,12 @@
 #include "config.h"
 #include "hydration_core.h"
 
-#if USE_SHT31
-  #include <Adafruit_SHT31.h>
+#if USE_BME280
+  #include <Adafruit_BME280.h>
 #endif
 
 // ============================================================================
-// Stage 1-2: Sensor Acquisition, Calibrated ADC, Grove GSR Conversion, SHT31,
+// Stage 1-2: Sensor Acquisition, Calibrated ADC, Grove GSR Conversion, BME280,
 // Contact Detection, Sweat Rejection & Stability State Machine
 // ============================================================================
 
@@ -24,21 +24,25 @@ public:
 
     Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
 
-#if USE_SHT31
-    _shtReady = _sht31.begin(SHT31_I2C_ADDR);
-    if (!_shtReady) {
-      // Try alternate address 0x45 automatically
-      _shtReady = _sht31.begin(0x45);
-    }
-#else
-    _shtReady = false;
+#if USE_BME280
+    connectBme280();
 #endif
 
     resetSnapshot();
     startCalibration(millis());
   }
 
-  bool isShtReady() const { return _shtReady; }
+  bool isEnvSensorReady() const { return _envReady; }
+
+  // BMP280 boards look identical and are often sold as BME280, but have no humidity sensor
+  bool isBmp280Fitted() {
+#if USE_BME280
+    uint32_t id = _bme280.sensorID();
+    return !_envReady && id >= 0x56 && id <= 0x58;
+#else
+    return false;
+#endif
+  }
 
   const SensorSnapshot& snapshot() const { return _snap; }
 
@@ -102,12 +106,17 @@ public:
 
   bool isCalibrated() const { return _calibrated; }
 
-  // Poll SHT31 (and optional skin-temperature sensor) at 1 Hz
+  // Poll BME280 (and optional skin-temperature sensor) at 1 Hz
   void pollEnvironment() {
-#if USE_SHT31
-    if (_shtReady) {
-      float t = _sht31.readTemperature();
-      float h = _sht31.readHumidity();
+#if USE_BME280
+    // The library returns garbage instead of NAN once the sensor is unplugged, so
+    // probe first. Reconnecting also restores its settings after a power loss.
+    if (_envReady && !bme280Responds()) _envReady = false;
+    if (!_envReady) connectBme280();
+
+    if (_envReady && _bme280.takeForcedMeasurement()) {
+      float t = _bme280.readTemperature();
+      float h = _bme280.readHumidity();
       if (!isnan(t) && !isnan(h)) {
         _snap.tempC     = t;
         _snap.rhPct     = h;
@@ -300,10 +309,35 @@ public:
   }
 
 private:
-#if USE_SHT31
-  Adafruit_SHT31 _sht31;
+#if USE_BME280
+  Adafruit_BME280 _bme280;
+  uint8_t         _bmeAddr = BME280_I2C_ADDR;
+
+  bool bme280Responds() {
+    Wire.beginTransmission(_bmeAddr);
+    return Wire.endTransmission() == 0;
+  }
+
+  void connectBme280() {
+    _bmeAddr  = BME280_I2C_ADDR;
+    _envReady = _bme280.begin(_bmeAddr);
+    if (!_envReady) {
+      _bmeAddr  = BME280_I2C_ADDR_ALT;
+      _envReady = _bme280.begin(_bmeAddr);
+    }
+    if (_envReady) {
+      // One reading per poll, asleep in between: continuous mode warms the chip and
+      // skews the ambient temperature. Pressure is not used.
+      _bme280.setSampling(Adafruit_BME280::MODE_FORCED,
+                          Adafruit_BME280::SAMPLING_X1,
+                          Adafruit_BME280::SAMPLING_NONE,
+                          Adafruit_BME280::SAMPLING_X1,
+                          Adafruit_BME280::FILTER_OFF);
+      delay(10); // Let the first conversion finish; until then the data registers are blank
+    }
+  }
 #endif
-  bool           _shtReady   = false;
+  bool           _envReady   = false;
   bool           _calibrated = false;
   bool           _armed      = false;
   uint8_t        _faultStreak = 0;

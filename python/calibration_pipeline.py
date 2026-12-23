@@ -1,6 +1,6 @@
 """
 Offline Analysis, Environmental Regression & Calibration Builder
-Skin Hydration Monitoring System (ESP32 + Grove GSR v1.2 + SHT31)
+Skin Hydration Monitoring System (ESP32 + Grove GSR v1.2 + BME280)
 
 Implements the two-stage pipeline from the project handoff:
   1. Loads ESP32 session CSV logs (S001.csv, ...) and paired sessions.csv
