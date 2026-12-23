@@ -7,6 +7,7 @@
 #include <math.h>
 #include "config.h"
 #include "calibration.h"
+#include "hydration_core.h"
 #include "storage_history.h"
 
 // ============================================================================
@@ -126,12 +127,29 @@ public:
       StorageManager&       store) {
     uint16_t tx = 0, ty = 0;
     if (!_tft.getTouch(&tx, &ty, 350)) {
+      // Only a sustained gap is a release; single missed reads happen mid-press.
+      if (!_releasing) {
+        _releasing    = true;
+        _releaseSince = nowMs;
+      } else if ((nowMs - _releaseSince) >= TOUCH_RELEASE_MS) {
+        _touchHeld = false;
+      }
       return ACT_NONE;
     }
-    if ((nowMs - _lastTouchMs) < 230UL) {
-      return ACT_NONE;
+    _releasing = false;
+
+    // One press = one action, except that holding a Metadata < > button keeps stepping.
+    bool onStepper = (_screen == SCR_METADATA && !_confirmClearOpen && ty >= 52 && ty < 256);
+    if (_touchHeld) {
+      if (!_holdRepeats || !onStepper || (int32_t)(nowMs - _nextRepeatMs) < 0) {
+        return ACT_NONE;
+      }
+      _nextRepeatMs = nowMs + TOUCH_REPEAT_MS;
+      return handleMetadataTouch(tx, ty, store);
     }
-    _lastTouchMs = nowMs;
+    _touchHeld    = true;
+    _holdRepeats  = onStepper;
+    _nextRepeatMs = nowMs + TOUCH_REPEAT_DELAY_MS;
 
     // Clear-history confirmation modal intercepts all touches when open
     if (_confirmClearOpen) {
@@ -186,7 +204,12 @@ public:
       const SensorSnapshot& snap,
       const StorageManager& store,
       const char*           dateTimeStr,
+      uint32_t              nowEpoch,
+      uint8_t               nowWeekday,
       bool                  wifiConnected) {
+    _nowEpoch   = nowEpoch;
+    _nowWeekday = nowWeekday;
+
     // Expire temporary toast notification cleanly
     if (_toastActive && nowMs >= _toastUntil) {
       _toastActive = false;
@@ -221,7 +244,20 @@ private:
   bool     _dirtyFull        = true;
   bool     _dirtyHeader      = false;
   bool     _confirmClearOpen = false;
-  uint32_t _lastTouchMs      = 0;
+
+  // Touch press tracking
+  static const uint32_t TOUCH_RELEASE_MS      = 80;
+  static const uint32_t TOUCH_REPEAT_DELAY_MS = 500;
+  static const uint32_t TOUCH_REPEAT_MS       = 230;
+  bool     _touchHeld    = false;
+  bool     _releasing    = false;
+  bool     _holdRepeats  = false;
+  uint32_t _releaseSince = 0;
+  uint32_t _nextRepeatMs = 0;
+
+  // Clock at the last render (weekday 255 = unsynced), used by the weekly graph
+  uint32_t _nowEpoch   = 0;
+  uint8_t  _nowWeekday = 255;
 
   // Toast overlay state
   bool     _toastActive = false;
@@ -484,8 +520,13 @@ private:
     _tft.drawString(sessTag, 20, 62, 1);
 
     _tft.setTextDatum(MR_DATUM);
-    _tft.setTextColor(CAL_METHOD == 0 ? COL_AMBER : COL_GREEN, COL_CARD);
-    _tft.drawString(CAL_METHOD == 0 ? "PROVISIONAL" : "CALIBRATED", 234, 62, 1);
+    if (!siteMatchesCalibration(SITE_KEYS[store.metadata().siteIdx % SITE_COUNT])) {
+      _tft.setTextColor(COL_RED, COL_CARD);
+      _tft.drawString("SITE UNCAL", 234, 62, 1);
+    } else {
+      _tft.setTextColor(CAL_METHOD == 0 ? COL_AMBER : COL_GREEN, COL_CARD);
+      _tft.drawString(CAL_METHOD == 0 ? "PROVISIONAL" : "CALIBRATED", 234, 62, 1);
+    }
 
     // Static color meter bar background (Red / Amber / Green)
     _tft.fillRect(24, 166, 62, 10, COL_RED);
@@ -952,7 +993,8 @@ private:
   void drawWeeklyScreen(const StorageManager& store) {
     drawHistoryTopTabs(store, true);
 
-    WeeklyTrendSummary wt = store.computeWeeklyTrend();
+    const uint16_t pNum = store.metadata().participantNum;
+    WeeklyTrendSummary wt = store.computeWeeklyTrend(pNum, _nowEpoch, _nowWeekday);
 
     // Plot area box
     const int16_t gx = 46, gy = 90, gw = 416, gh = 148;
@@ -986,7 +1028,10 @@ private:
     if (wt.totalPlotted == 0) {
       _tft.setTextDatum(MC_DATUM);
       _tft.setTextColor(COL_MUTED, COL_CARD);
-      _tft.drawString("No dated measurements yet.", gx + gw / 2, gy + gh / 2 - 8, 2);
+      char emptyMsg[48];
+      if (_nowWeekday > 6) snprintf(emptyMsg, sizeof(emptyMsg), "Set the clock to see this graph.");
+      else snprintf(emptyMsg, sizeof(emptyMsg), "No P%03u results in the last 7 days.", (unsigned)pNum);
+      _tft.drawString(emptyMsg, gx + gw / 2, gy + gh / 2 - 8, 2);
       _tft.drawString("Missing days are never invented.", gx + gw / 2, gy + gh / 2 + 12, 1);
     } else {
       // Connect ONLY days that have recorded measurements
@@ -1029,23 +1074,24 @@ private:
 
     char dayInfo[72];
     if (!wt.hasData[_selectedWeekday]) {
-      snprintf(dayInfo, sizeof(dayInfo), "%s: No recorded measurements",
-               WEEKDAY_SHORT[_selectedWeekday]);
+      snprintf(dayInfo, sizeof(dayInfo), "P%03u %s: No recorded measurements",
+               (unsigned)pNum, WEEKDAY_SHORT[_selectedWeekday]);
     } else {
       // List individual daily readings for selected weekday
       char vals[40] = "";
       uint8_t shown = 0;
       for (uint8_t i = 0; i < store.count() && shown < 4; ++i) {
         const MeasurementRecord& r = store.record(i);
-        if (r.weekday == _selectedWeekday) {
+        if (r.weekday == _selectedWeekday &&
+            StorageManager::inWeeklyTrend(r, pNum, _nowEpoch, _nowWeekday)) {
           char tmp[10];
           snprintf(tmp, sizeof(tmp), "%s%d", shown > 0 ? "," : "", (int)lroundf(r.score));
           strncat(vals, tmp, sizeof(vals) - strlen(vals) - 1);
           shown++;
         }
       }
-      snprintf(dayInfo, sizeof(dayInfo), "%s (%u): [%s] | Avg %.1f",
-               WEEKDAY_SHORT[_selectedWeekday],
+      snprintf(dayInfo, sizeof(dayInfo), "P%03u %s (%u): [%s] | Avg %.1f",
+               (unsigned)pNum, WEEKDAY_SHORT[_selectedWeekday],
                (unsigned)wt.count[_selectedWeekday],
                vals,
                wt.avgScore[_selectedWeekday]);
@@ -1215,48 +1261,55 @@ private:
     drawButton(bSaveGeo,  "SAVE LOCATION", COL_AMBER_BG, COL_AMBER,  COL_TEXT,  2);
   }
 
+  // Coordinates belong to the previous place once a preset changes.
+  static void dropGpsFix(GeoInfo& g) {
+    g.latitude  = NAN;
+    g.longitude = NAN;
+    g.fixStatus = 0;
+  }
+
   UiAction handleGeoTouch(uint16_t tx, uint16_t ty, StorageManager& store) {
     GeoInfo& g = store.geo();
 
     if (Rect{  20,  76, 38, 30 }.contains(tx, ty)) {
       g.countryIdx = (uint8_t)((g.countryIdx + COUNTRY_PRESET_COUNT - 1) % COUNTRY_PRESET_COUNT);
       strncpy(g.country, COUNTRY_PRESETS[g.countryIdx], sizeof(g.country) - 1);
-      g.fixStatus = 0;
+      dropGpsFix(g);
       _dirtyFull = true;
       return ACT_NONE;
     }
     if (Rect{ 190,  76, 38, 30 }.contains(tx, ty)) {
       g.countryIdx = (uint8_t)((g.countryIdx + 1) % COUNTRY_PRESET_COUNT);
       strncpy(g.country, COUNTRY_PRESETS[g.countryIdx], sizeof(g.country) - 1);
-      g.fixStatus = 0;
+      dropGpsFix(g);
       _dirtyFull = true;
       return ACT_NONE;
     }
     if (Rect{ 252,  76, 38, 30 }.contains(tx, ty)) {
       g.regionIdx = (uint8_t)((g.regionIdx + REGION_PRESET_COUNT - 1) % REGION_PRESET_COUNT);
       strncpy(g.region, REGION_PRESETS[g.regionIdx], sizeof(g.region) - 1);
-      g.fixStatus = 0;
+      dropGpsFix(g);
       _dirtyFull = true;
       return ACT_NONE;
     }
     if (Rect{ 422,  76, 38, 30 }.contains(tx, ty)) {
       g.regionIdx = (uint8_t)((g.regionIdx + 1) % REGION_PRESET_COUNT);
       strncpy(g.region, REGION_PRESETS[g.regionIdx], sizeof(g.region) - 1);
-      g.fixStatus = 0;
+      dropGpsFix(g);
       _dirtyFull = true;
       return ACT_NONE;
     }
     if (Rect{  20, 146, 38, 30 }.contains(tx, ty)) {
       g.cityIdx = (uint8_t)((g.cityIdx + CITY_PRESET_COUNT - 1) % CITY_PRESET_COUNT);
       strncpy(g.city, CITY_PRESETS[g.cityIdx], sizeof(g.city) - 1);
-      g.fixStatus = 0;
+      dropGpsFix(g);
       _dirtyFull = true;
       return ACT_NONE;
     }
     if (Rect{ 190, 146, 38, 30 }.contains(tx, ty)) {
       g.cityIdx = (uint8_t)((g.cityIdx + 1) % CITY_PRESET_COUNT);
       strncpy(g.city, CITY_PRESETS[g.cityIdx], sizeof(g.city) - 1);
-      g.fixStatus = 0;
+      dropGpsFix(g);
       _dirtyFull = true;
       return ACT_NONE;
     }

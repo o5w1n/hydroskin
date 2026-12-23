@@ -285,13 +285,13 @@ public:
 
     // Signal is stable -> latch final measurement and compute compensated hydration score
     _snap.stableUs = wMean;
-    HydrationEval eval = evaluateHydration(_snap.stableUs, _snap.tempC, _snap.rhPct, _lastBand);
+    // BAND_NONE: each result is independent, so the previous person's band must not bias it.
+    HydrationEval eval = evaluateHydration(_snap.stableUs, _snap.tempC, _snap.rhPct, BAND_NONE);
     _snap.correctedUs    = eval.correctedUs;
     _snap.envCompApplied = eval.envCompApplied;
     _snap.envStatus      = eval.envStatus;
     _snap.score          = eval.score;
     _snap.band           = eval.band;
-    _lastBand            = eval.band;
 
     _snap.state        = STATE_RESULT;
     _snap.progressPct  = 100;
@@ -307,7 +307,6 @@ private:
   bool           _calibrated = false;
   bool           _armed      = false;
   uint8_t        _faultStreak = 0;
-  HydrationBand  _lastBand   = BAND_NONE;
 
   SensorSnapshot _snap;
 

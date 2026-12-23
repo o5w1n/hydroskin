@@ -38,8 +38,8 @@ Modular Arduino IDE firmware and offline Python calibration pipeline for the ESP
 
 1. **Tune potentiometer:** With electrodes open (not touching skin), turn the Grove GSR onboard trimmer until `Open-ADC idle` in Serial Monitor (`115200` baud) reads near `2048`.
 2. **Fixed-resistor check:** Place known resistors (`50 kOhm`, `100 kOhm`, `200 kOhm`, `500 kOhm`) across the electrode leads and confirm logged `conductance_uS` matches `1e6 / R`.
-3. **Set clock (when Wi-Fi NTP is off):** Send `t YYYY-MM-DD HH:MM:SS` over Serial Monitor (e.g., `t 2026-12-23 14:30:00`) so History timestamps and Weekly Trends weekdays populate accurately.
-4. **Collect paired data:** Run at least 20 sessions under standardized protocol (mid-volar forearm 10 cm above wrist, 20–30 min rest, 12 h no topicals, steady strap tension), save serial CSV logs as `data/S001.csv`, `S002.csv`, ..., and record paired reference readings in `data/sessions.csv`.
+3. **Set clock (when Wi-Fi NTP is off):** Send `t YYYY-MM-DD HH:MM:SS` over Serial Monitor (e.g., `t 2026-12-23 14:30:00`) so History timestamps and Weekly Trends weekdays populate accurately. The clock resets on power-off, and the weekly graph (current participant, last 7 days) stays empty until it is set.
+4. **Collect paired data:** Run at least 20 sessions under standardized protocol (mid-volar forearm 10 cm above wrist, 20–30 min rest, 12 h no topicals, steady strap tension), save serial CSV logs as `data/S001.csv`, `S002.csv`, ..., and record paired reference readings in `data/sessions.csv`. Tap **REPEAT** for at least 2 measurements per session, before tapping SAVE; within-session repeatability cannot be computed from one.
 5. **Build validated calibration:**
    ```bash
    python python/calibration_pipeline.py --data-dir data --out-dir skin_hydration_monitor

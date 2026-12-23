@@ -16,6 +16,8 @@
 #include <time.h>
 #include <sys/time.h>
 
+#include "config.h"  // Must precede the USE_* checks below
+
 #if USE_WIFI_NTP
   #include <WiFi.h>
 #endif
@@ -24,7 +26,6 @@
   #include <esp_task_wdt.h>
 #endif
 
-#include "config.h"
 #include "calibration.h"
 #include "environment_compensation.h"
 #include "hydration_core.h"
@@ -47,6 +48,11 @@ static bool     gCsvLogEnabled = true;
 static bool     gTimeSynced    = false;
 static char     gSerialBuf[128];
 static uint8_t  gSerialPos     = 0;
+
+// Labels of the result on screen once it is saved. The session counter moves on
+// at save time, so the log must keep using these until the next measurement.
+static bool            gResultSaved = false;
+static SessionMetadata gSavedMeta;
 
 // ============================================================================
 // Watchdog Setup (ESP32 Arduino Core 2.x and 3.x compatible)
@@ -139,7 +145,7 @@ static void printFloatCsv(float v, uint8_t dec) {
 }
 
 static void logCsvRow(const SensorSnapshot& s) {
-  const SessionMetadata& m = gStorage.metadata();
+  const SessionMetadata& m = gResultSaved ? gSavedMeta : gStorage.metadata();
   char pBuf[8], sBuf[8];
   snprintf(pBuf, sizeof(pBuf), "P%03u", (unsigned)m.participantNum);
   snprintf(sBuf, sizeof(sBuf), "S%03u", (unsigned)m.sessionNum);
@@ -191,6 +197,11 @@ static void saveCurrentResult(uint32_t nowMs) {
     return;
   }
 
+  if (gResultSaved) {
+    gUi.showToast("Already saved. Tap REPEAT", COL_AMBER, nowMs);
+    return;
+  }
+
   MeasurementRecord rec;
   memset(&rec, 0, sizeof(rec));
   getCurrentDateTime(rec.dateTimeStr, sizeof(rec.dateTimeStr), &rec.weekday, &rec.epoch);
@@ -223,6 +234,8 @@ static void saveCurrentResult(uint32_t nowMs) {
   rec.longitude = g.longitude;
 
   gStorage.addRecord(rec);
+  gSavedMeta   = m;
+  gResultSaved = true;
 
   // Auto-increment session counter for next measurement
   SessionMetadata& mutMeta = gStorage.metadata();
@@ -330,10 +343,21 @@ static void pollSerial(uint32_t nowMs) {
 // ============================================================================
 // Touch Action Dispatcher
 // ============================================================================
+static void warnIfSiteUncalibrated(uint32_t nowMs) {
+  const char* site = SITE_KEYS[gStorage.metadata().siteIdx % SITE_COUNT];
+  if (siteMatchesCalibration(site)) return;
+  Serial.print(F("# WARNING: score scale is for "));
+  Serial.print(CAL_SITE_KEY);
+  Serial.print(F(", but site is "));
+  Serial.println(site);
+  gUi.showToast("Score scale is for " CAL_SITE_KEY " only", COL_RED, nowMs);
+}
+
 static void executeUiAction(UiAction act, uint32_t nowMs) {
   switch (act) {
     case ACT_START_MEASURE:
       gSensor.startMeasurement(nowMs);
+      warnIfSiteUncalibrated(nowMs);
       break;
     case ACT_CANCEL_MEASURE:
       gSensor.cancelMeasurement();
@@ -342,6 +366,7 @@ static void executeUiAction(UiAction act, uint32_t nowMs) {
     case ACT_REPEAT_MEASURE:
       gSensor.startMeasurement(nowMs);
       gUi.showToast("Repeating Measurement...", COL_BLUE, nowMs);
+      warnIfSiteUncalibrated(nowMs);
       break;
     case ACT_SAVE_RESULT:
       saveCurrentResult(nowMs);
@@ -418,6 +443,9 @@ void loop() {
     gLastSampleMs = now;
     gSensor.sampleGsr(now);
   }
+  if (gSensor.snapshot().state != STATE_RESULT) {
+    gResultSaved = false;
+  }
 
   // 3. 1 Hz SHT31 environmental read
   if ((now - gLastEnvMs) >= ENV_INTERVAL_MS) {
@@ -428,9 +456,11 @@ void loop() {
   // 4. 4 Hz partial ILI9488 screen update
   if ((now - gLastUiMs) >= UI_INTERVAL_MS) {
     gLastUiMs = now;
-    char dtBuf[20];
-    getCurrentDateTime(dtBuf, sizeof(dtBuf), NULL, NULL);
-    gUi.render(now, gSensor.snapshot(), gStorage, dtBuf, isWifiConnected());
+    char     dtBuf[20];
+    uint8_t  weekday;
+    uint32_t epoch;
+    getCurrentDateTime(dtBuf, sizeof(dtBuf), &weekday, &epoch);
+    gUi.render(now, gSensor.snapshot(), gStorage, dtBuf, epoch, weekday, isWifiConnected());
   }
 
   // 5. 1 Hz CSV telemetry logging over Serial

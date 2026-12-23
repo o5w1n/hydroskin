@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <math.h>
+#include <string.h>
 #include "config.h"
 #include "calibration.h"
 #include "environment_compensation.h"
@@ -85,6 +86,11 @@ inline HydrationBand classifyBandWithHysteresis(
       if (score <= modMax) return BAND_MODERATE;
       return BAND_GOOD;
   }
+}
+
+// The score table is only valid for the body site it was fitted on.
+inline bool siteMatchesCalibration(const char* siteKey) {
+  return strcmp(siteKey, CAL_SITE_KEY) == 0;
 }
 
 inline const char* adviceForBand(HydrationBand band) {

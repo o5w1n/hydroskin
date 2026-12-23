@@ -9,7 +9,7 @@
 // ============================================================================
 // Persistent NVS Storage:
 // - Up to 10 measurement history records (newest first; auto-evicts oldest on 11th)
-// - Weekly trend aggregation (strictly recorded days only; NEVER invents data)
+// - Weekly trend for one participant over the last 7 days (recorded days only; NEVER invents data)
 // - SessionMetadata, GeoInfo, and screen brightness persisted across reboots
 // ============================================================================
 
@@ -86,8 +86,20 @@ public:
     _prefs.putUChar("h_cnt", 0);
   }
 
-  // Compute weekly Mon..Sun daily averages STRICTLY from saved records (no invented days)
-  WeeklyTrendSummary computeWeeklyTrend() const {
+  // True if a record belongs on this participant's graph for the last 7 days.
+  // nowWeekday is 255 while the clock is unsynced; no record can be placed then.
+  static bool inWeeklyTrend(const MeasurementRecord& r, uint16_t participantNum,
+                            uint32_t nowEpoch, uint8_t nowWeekday) {
+    if (nowWeekday > 6 || r.weekday > 6 || isnan(r.score)) return false;
+    if (r.participantNum != participantNum || r.epoch > nowEpoch) return false;
+    uint32_t ageSec = nowEpoch - r.epoch;
+    // Today's weekday could also match a reading from almost a week ago.
+    return ageSec < (r.weekday == nowWeekday ? 86400UL : 7UL * 86400UL);
+  }
+
+  // Compute Mon..Sun daily averages STRICTLY from saved records (no invented days)
+  WeeklyTrendSummary computeWeeklyTrend(uint16_t participantNum, uint32_t nowEpoch,
+                                        uint8_t nowWeekday) const {
     WeeklyTrendSummary wt;
     wt.totalPlotted = 0;
     float sums[7] = { 0, 0, 0, 0, 0, 0, 0 };
@@ -98,8 +110,8 @@ public:
     }
 
     for (uint8_t i = 0; i < _histCount; ++i) {
-      uint8_t wd = _records[i].weekday;
-      if (wd < 7 && !isnan(_records[i].score)) {
+      if (inWeeklyTrend(_records[i], participantNum, nowEpoch, nowWeekday)) {
+        uint8_t wd = _records[i].weekday;
         sums[wd] += _records[i].score;
         wt.count[wd]++;
       }

@@ -5,8 +5,9 @@ Skin Hydration Monitoring System (ESP32 + Grove GSR v1.2 + SHT31)
 Implements the two-stage pipeline from the project handoff:
   1. Loads ESP32 session CSV logs (S001.csv, ...) and paired sessions.csv
      (participant_id, date, time_of_day, site, ref_device, ref_value).
-  2. Filters to stable RESULT rows and computes within-/between-session CV
-     (benchmarking against the 10% repeatability target).
+  2. Reduces each run of RESULT rows to one measurement and computes within-/between-session CV
+     (benchmarking against the 10% repeatability target). Within-session CV needs
+     at least two measurements in the same session log.
   3. Estimates within-subject environmental slopes (beta_T, beta_H) relative to
      EEMCO reference climate (T0 = 21.0 C, H0 = 50.0% RH). Activates correction
      ONLY if n >= 20, p < 0.05, and leave-one-out CV improves agreement.
@@ -137,22 +138,25 @@ def generate_demo_dataset(demo_dir: Path, seed: int = 42) -> None:
                     "stable_uS", "corrected_uS", "score", "band", "site",
                     "participant", "session", "temp_C", "rh_pct", "env_status", "cal_version",
                 ])
-                # 3 settling rows + 5 RESULT rows per session
-                for k in range(3):
-                    g_k = true_g * (0.85 + 0.05 * k)
+                # 3 measurements per session, each 3 settling rows + 1 result logged 5 times
+                for k in range(24):
+                    step = k % 8
+                    if step >= 3:
+                        if step == 3:
+                            g_res = max(0.5, true_g + rng.normal(0.0, 0.28))
+                        writer.writerow([
+                            (k + 1) * 1000, "RESULT", 1320, 1065.0, 1320.0, f"{g_res:.3f}",
+                            f"{g_res:.3f}", f"{g_res:.3f}", "50.00", "MODERATE", "forearm",
+                            f"P{p:03d}", session_id, f"{temp_c:.2f}", f"{rh_pct:.2f}",
+                            "ENV_OK" if 20 <= temp_c <= 22 and 40 <= rh_pct <= 60 else "ENV_WARN",
+                            "v0.1-PROVISIONAL",
+                        ])
+                        continue
+                    g_k = true_g * (0.85 + 0.05 * step)
                     writer.writerow([
                         (k + 1) * 1000, "SETTLING", 1400, 1130.0, 1400.0, f"{g_k:.3f}",
                         "", "", "", "--", "forearm", f"P{p:03d}", session_id,
                         f"{temp_c:.2f}", f"{rh_pct:.2f}", "ENV_WARN", "v0.1-PROVISIONAL",
-                    ])
-                for k in range(5):
-                    g_k = max(0.5, true_g + rng.normal(0.0, 0.28))
-                    writer.writerow([
-                        (k + 6) * 1000, "RESULT", 1320, 1065.0, 1320.0, f"{g_k:.3f}",
-                        f"{g_k:.3f}", f"{g_k:.3f}", "50.00", "MODERATE", "forearm",
-                        f"P{p:03d}", session_id, f"{temp_c:.2f}", f"{rh_pct:.2f}",
-                        "ENV_OK" if 20 <= temp_c <= 22 and 40 <= rh_pct <= 60 else "ENV_WARN",
-                        "v0.1-PROVISIONAL",
                     ])
 
             rows.append({
@@ -215,11 +219,18 @@ def load_sessions(data_dir: Path, target_site: str) -> Tuple[List[Dict[str, Any]
         t_vals: List[float] = []
         h_vals: List[float] = []
 
+        # The firmware latches one result and re-logs it every second until the next
+        # measurement, so an unbroken run of rows with one value is a single measurement.
+        latched: Optional[float] = None
         for r in reader:
             if str(r.get("state", "")).strip() != "RESULT":
+                latched = None
                 continue
             g = _to_float(r.get("stable_uS"))
+            if g == latched:
+                continue
             if not math.isnan(g) and 0.1 < g < 500.0:
+                latched = g
                 g_vals.append(g)
                 t = _to_float(r.get("temp_C"))
                 h = _to_float(r.get("rh_pct"))
@@ -233,7 +244,7 @@ def load_sessions(data_dir: Path, target_site: str) -> Tuple[List[Dict[str, Any]
 
         g_arr = np.asarray(g_vals, dtype=float)
         g_mean = float(np.mean(g_arr))
-        g_sd = float(np.std(g_arr, ddof=1)) if len(g_arr) > 1 else 0.0
+        g_sd = float(np.std(g_arr, ddof=1)) if len(g_arr) > 1 else float("nan")
         cv_pct = (100.0 * g_sd / g_mean) if g_mean > 0 else float("nan")
         if len(g_arr) > 1 and not math.isnan(cv_pct):
             within_cvs.append(cv_pct)
@@ -251,7 +262,7 @@ def load_sessions(data_dir: Path, target_site: str) -> Tuple[List[Dict[str, Any]
             "within_cv_pct": cv_pct,
             "temp_C": float(np.mean(t_vals)) if t_vals else float("nan"),
             "rh_pct": float(np.mean(h_vals)) if h_vals else float("nan"),
-            "n_result_rows": len(g_vals),
+            "n_measurements": len(g_vals),
         })
 
     if not summaries:
